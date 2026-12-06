@@ -80,16 +80,14 @@ jobs:
     - name: Install datalad_metalad extension from PyPI ([devel,test,tests])
       run: |
         pip install datalad-metalad[devel,test,tests]
-    - name: Install nose et al (just in case!)
-      # Note, that we need nose even in case of pytest, due to test helpers
-      # depending on it.
+    - name: Install test tools
       run: |
-        pip install pytest pytest-cov pytest-xdist nose vcrpy mock coverage
+        pip install pytest pytest-cov pytest-xdist vcrpy mock coverage
     - name: Check that DataLad (master) was not replaced
       run: |
         version=$(python -c 'import datalad; print(datalad.__version__)')
         if [ "$version" != "$DATALAD_BRANCH_VERSION" ]; then
-          echo "::error::DataLad $DATALAD_BRANCH_VERSION from master was replaced by $version while installing dependencies; not testing against master"
+          echo "::error::DataLad $DATALAD_BRANCH_VERSION from master was replaced by $version while installing dependencies (see pip's output above), so master is not being tested; probably something requires a newer DataLad than master's version, e.g. after a release from maint not yet merged into master"
           exit 1
         fi
     - name: Install APT depends for the extension

@@ -4,7 +4,7 @@ set -ex -o pipefail
 # (to .../releases/tag/<tag>) instead of querying the GitHub API, whose
 # anonymous rate limit is shared by all jobs on the runner's IP and was
 # hit (HTTP 403).
-url="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/sylabs/singularity/releases/latest)"
+url="$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' https://github.com/sylabs/singularity/releases/latest)"
 release="${url##*/}"
 case "$release" in
   v[0-9]*) ;;

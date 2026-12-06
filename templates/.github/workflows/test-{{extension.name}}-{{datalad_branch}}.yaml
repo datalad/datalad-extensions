@@ -84,16 +84,14 @@ jobs:
     - name: Install {{ extension.name }} extension from PyPI ([devel,test,tests])
       run: |
         pip install {{ extension.pypi }}[devel,test,tests]
-    - name: Install nose et al (just in case!)
-      # Note, that we need nose even in case of pytest, due to test helpers
-      # depending on it.
+    - name: Install test tools
       run: |
-        pip install pytest pytest-cov pytest-xdist nose vcrpy mock coverage
+        pip install pytest pytest-cov pytest-xdist vcrpy mock coverage{% if extension.tester == 'nose' %} nose{% endif %}
     - name: Check that DataLad ({{ datalad_branch }}) was not replaced
       run: |
         version=$(python -c 'import datalad; print(datalad.__version__)')
         if [ "$version" != "$DATALAD_BRANCH_VERSION" ]; then
-          echo "::error::DataLad $DATALAD_BRANCH_VERSION from {{ datalad_branch }} was replaced by $version while installing dependencies; not testing against {{ datalad_branch }}"
+          echo "::error::DataLad $DATALAD_BRANCH_VERSION from {{ datalad_branch }} was replaced by $version while installing dependencies (see pip's output above), so {{ datalad_branch }} is not being tested; probably something requires a newer DataLad than {{ datalad_branch }}'s version{% if datalad_branch == 'master' %}, e.g. after a release from maint not yet merged into master{% endif %}"
           exit 1
         fi
 {%- if extension.apt_depends %}

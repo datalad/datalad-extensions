@@ -31,8 +31,9 @@ of extension package names with following optional fields:
   assumed to be under `datalad/` organization on Github.
 - `python_version` - Python version to test with; defaults to
   `DEFAULT_PYTHON_VERSION` in [scripts/generate](scripts/generate)
-- `tester` - what test framework to use. Currently either 'nose' or 'pytest'; 
-  defaults to 'nose'. Used to generate `.travis.yml`
+- `tester` - what test framework to use. Currently either 'nose' or 'pytest';
+  defaults to 'pytest'.  nose does not work with Python >= 3.12, so 'nose'
+  also needs an older `python_version`
 - `ci` - name of the CI system to link to for showing an extension's master vs
   Datalad released CI build. Currently recognizes 'Travis' and 'AppVeyor'
   (case-insensitive)
@@ -88,6 +89,9 @@ changing anything.
 - **Flaky** (fails once, passes on the next scheduled run; a network service
   such as OSF, a test with a race): rerun the failed jobs; if it keeps
   recurring, file an issue for the extension.
+- **"DataLad ... was replaced"** (the step checking the installed DataLad
+  fails): something requires a newer DataLad than the branch's version,
+  e.g. maint was released and not yet merged into master.  Merge it there.
 - **Red for long, with no fix in sight** (e.g. an extension without
   releases for years): make sure an issue exists for the extension; if it is
   no longer maintained, propose to its maintainers to drop it from
