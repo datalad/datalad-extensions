@@ -91,7 +91,7 @@ jobs:
       run: |
         version=$(python -c 'import datalad; print(datalad.__version__)')
         if [ "$version" != "$DATALAD_BRANCH_VERSION" ]; then
-          echo "::error::DataLad $DATALAD_BRANCH_VERSION from {{ datalad_branch }} was replaced by $version while installing dependencies (see pip's output above), so {{ datalad_branch }} is not being tested; probably something requires a newer DataLad than {{ datalad_branch }}'s version{% if datalad_branch == 'master' %}, e.g. after a release from maint not yet merged into master{% endif %}"
+          echo "::error::DataLad $DATALAD_BRANCH_VERSION from {{ datalad_branch }} was replaced by $version while installing dependencies (see pip's output in the previous steps), so {{ datalad_branch }} is not being tested; probably something requires a newer DataLad than {{ datalad_branch }}'s version{% if datalad_branch == 'master' %}, e.g. after a release from maint not yet merged into master{% endif %}"
           exit 1
         fi
 {%- if extension.apt_depends %}

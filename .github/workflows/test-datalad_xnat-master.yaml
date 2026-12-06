@@ -87,7 +87,7 @@ jobs:
       run: |
         version=$(python -c 'import datalad; print(datalad.__version__)')
         if [ "$version" != "$DATALAD_BRANCH_VERSION" ]; then
-          echo "::error::DataLad $DATALAD_BRANCH_VERSION from master was replaced by $version while installing dependencies (see pip's output above), so master is not being tested; probably something requires a newer DataLad than master's version, e.g. after a release from maint not yet merged into master"
+          echo "::error::DataLad $DATALAD_BRANCH_VERSION from master was replaced by $version while installing dependencies (see pip's output in the previous steps), so master is not being tested; probably something requires a newer DataLad than master's version, e.g. after a release from maint not yet merged into master"
           exit 1
         fi
     - name: WTF!?
