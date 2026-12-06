@@ -11,6 +11,7 @@ import jinja2
 top_path = op.dirname(op.dirname(__file__))
 
 DEFAULT_BRANCH = 'master'
+DEFAULT_PYTHON_VERSION = '3.11'
 
 # TODO: proper logigng etc
 
@@ -68,6 +69,10 @@ class ExtensionSpec(dict):
                    if k == 'name' else f'{" "*6}{k}: {v}'
                    for idx, extra in enumerate(extras) for k, v in extra.items()]
             return out
+
+    @property
+    def python_version(self):
+        return self.get('python_version', DEFAULT_PYTHON_VERSION)
 
     @property
     def tester(self):
