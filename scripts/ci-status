@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Summarize the health of the test-* workflows of this repository.
+
+For every test-* workflow, show how its scheduled runs of the past DAYS days
+concluded (newest first) and, for each that failed in its latest run, the
+failing step of each failing job and the pytest "short test summary" lines
+of its log.
+
+Needs the GitHub CLI (gh), authenticated; nothing else beyond the standard
+library.  Exits with 1 if any workflow failed in its latest run, so it can
+gate a scheduled job.
+
+Usage: scripts/ci-status [--days DAYS] [--repo OWNER/NAME] [--no-logs]
+"""
+
+import argparse
+import datetime
+import json
+import re
+import subprocess
+import sys
+
+SUMMARY_START = re.compile(r"=+ short test summary info =+")
+SUMMARY_END = re.compile(r"=+ .*\b(passed|failed|errors?|skipped)\b.* =+$")
+TIMESTAMP = re.compile(r"^\S+Z ")
+MAX_LINES = 30
+SYMBOL = {"success": "+", "failure": "F", "cancelled": "c", "timed_out": "T"}
+
+
+def gh_api(path, raw=False):
+    out = subprocess.run(
+        ["gh", "api", path], check=True, capture_output=True,
+        text=not raw).stdout
+    return out if raw else json.loads(out)
+
+
+def scheduled_runs(repo, since):
+    runs = []
+    for page in range(1, 11):
+        batch = gh_api(
+            f"repos/{repo}/actions/runs?event=schedule&status=completed"
+            f"&created=>={since}&per_page=100&page={page}")["workflow_runs"]
+        runs.extend(batch)
+        if len(batch) < 100:
+            break
+    return runs
+
+
+def failure_summary(log):
+    lines = [TIMESTAMP.sub("", line) for line in log.splitlines()]
+    out, inside = [], False
+    for line in lines:
+        if SUMMARY_START.search(line):
+            inside = True
+        elif inside:
+            out.append(line)
+            if SUMMARY_END.search(line):
+                inside = False
+    if not out:
+        # no pytest summary (e.g. a setup step failed): show what preceded
+        # the first error annotation, or else the end of the log
+        errors = [i for i, line in enumerate(lines)
+                  if line.startswith("##[error]")]
+        end = errors[0] + 1 if errors else len(lines)
+        out = lines[max(0, end - 15):end]
+    if len(out) > MAX_LINES:
+        out = out[:MAX_LINES] + [f"... ({len(out) - MAX_LINES} more lines)"]
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--days", type=int, default=7)
+    parser.add_argument("--repo", default="datalad/datalad-extensions")
+    parser.add_argument("--no-logs", action="store_true",
+                        help="do not fetch logs of failed jobs")
+    args = parser.parse_args()
+
+    since = (datetime.date.today()
+             - datetime.timedelta(days=args.days)).isoformat()
+    by_workflow = {}
+    for run in scheduled_runs(args.repo, since):
+        if run["name"].startswith("test-"):
+            by_workflow.setdefault(run["name"], []).append(run)
+
+    failing = []
+    for name in sorted(by_workflow):
+        runs = sorted(by_workflow[name], key=lambda r: r["created_at"],
+                      reverse=True)
+        history = "".join(SYMBOL.get(r["conclusion"], "?") for r in runs)
+        print(f"{history:>{args.days}}  {name}")
+        if runs[0]["conclusion"] != "success":
+            failing.append(runs[0])
+
+    print(f"\n(newest first; + success, F failure, c cancelled, T timed out;"
+          f" scheduled runs since {since})")
+    for run in failing:
+        print(f"\n## {run['name']}: {run['conclusion']} {run['html_url']}")
+        jobs = gh_api(
+            f"repos/{args.repo}/actions/runs/{run['id']}/jobs")["jobs"]
+        for job in jobs:
+            if job["conclusion"] in ("success", "skipped"):
+                continue
+            steps = [s["name"] for s in job["steps"]
+                     if s["conclusion"] == "failure"]
+            print(f"### {job['name']}: {job['conclusion']}"
+                  f" in step(s): {', '.join(steps) or '-'}")
+            if args.no_logs:
+                continue
+            try:
+                log = gh_api(f"repos/{args.repo}/actions/jobs/{job['id']}/logs",
+                             raw=True)
+            except subprocess.CalledProcessError:
+                print("    (log not available)")
+                continue
+            log = log.decode("utf-8", errors="replace")
+            for line in failure_summary(log):
+                print(f"    {line}")
+    return 1 if failing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

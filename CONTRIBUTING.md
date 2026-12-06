@@ -45,3 +45,68 @@ Majority of the invocations of `generate` are tracked using `datalad run`.
 After you introduce your changes to either `extensions.yaml` or `generate`,
 commit your changes and either run `datalad rerun generate`
 (there is a `generate` tag) or just `make` which would run it for you.
+
+## Keeping an eye on the CI
+
+[scripts/ci-status](scripts/ci-status) (needs an authenticated `gh`) shows
+how the scheduled runs of each `test-*` workflow went over the past days and,
+for those that failed in their latest run, the failing step of each job and
+pytest's "short test summary".  It exits with 1 if any workflow currently
+fails.
+
+    scripts/ci-status --days 14
+
+### What usually breaks, and what to do about it
+
+Look at what changed between the last green and the first red run (the
+versions in the pytest header, `datalad wtf`, the runner image) before
+changing anything.
+
+- **The CI environment changed** (runner image, Docker, a download that
+  started failing): fix it here, in [extensions.yaml](extensions.yaml)
+  (`apt_depends`, `extra_setup_steps`), [scripts/ci/](scripts/ci/) or the
+  template, and regenerate.  E.g. Docker >= 29 defaults to the containerd
+  image store, which datalad-container's docker adapter does not support yet
+  ([scripts/ci/docker-use-classic-image-store.sh](scripts/ci/docker-use-classic-image-store.sh));
+  and the anonymous GitHub API rate limit, which
+  [scripts/ci/install-singularity.sh](scripts/ci/install-singularity.sh)
+  no longer depends on.  Check whether datalad or the extension's own CI
+  already has a fix to reuse.
+- **git-annex changed behaviour** (both annex scenarios fail the same way,
+  starting with a new git-annex version, e.g. 10.20261026 requiring special
+  remotes to be verified): the extension (or DataLad) needs a fix.  Find or
+  file an issue upstream; if the fix is merged but unreleased, ask for a
+  release.  These jobs test the *released* extension, so they stay red until
+  then.
+- **DataLad master/maint changed** (only the `-master` or only the `-maint`
+  workflow fails, or both fail but a released DataLad does not): an
+  incompatibility to be resolved in DataLad or in the extension, e.g. a
+  deprecated DataLad API still used by an extension, which DataLad's pytest
+  plugin turns into an error.  File it where the fix belongs.
+- **Flaky** (fails once, passes on the next scheduled run; a network service
+  such as OSF, a test with a race): rerun the failed jobs; if it keeps
+  recurring, file an issue for the extension.
+- **Workflows stopped running**: GitHub disables scheduled workflows of a
+  repository without activity for 60 days; the heartbeat workflow prevents
+  that, and [scripts/reenable-disabled](scripts/reenable-disabled)
+  re-enables them.
+
+Do not skip or deselect failing tests here to make the dashboard green:
+the point of these workflows is to show what is broken.
+
+### A scheduled check
+
+To be told when something breaks, schedule an agent (e.g. a Claude Code
+scheduled task) to run every few days, with a prompt like this:
+
+> In datalad/datalad-extensions, run `scripts/ci-status --days 7`.  For every
+> workflow that fails in its latest run, find the cause from the job logs
+> (`gh api repos/datalad/datalad-extensions/actions/jobs/<job id>/logs`),
+> classify it as described in "Keeping an eye on the CI" in CONTRIBUTING.md,
+> and look for an existing issue or pull request about it (in this
+> repository, the extension, datalad, git-annex).  Then report, per failing
+> workflow: since when it fails, the cause, the existing issue/PR or that
+> there is none, and the mitigation: a change to this repository's CI (open
+> a pull request only for that kind), an upstream fix or release to ask for,
+> or a rerun of a flaky job.  Do not file issues or comment upstream without
+> asking; do not skip or deselect tests.  If nothing fails, say so in one line.
