@@ -42,6 +42,10 @@ of extension package names with following optional fields:
 
 ## HOWTO re-generate files
 
+Dependabot updates the actions used in `.github/workflows/` only; when it
+bumps one in the generated workflows, update the template the same way, or
+the next regeneration reverts it.
+
 Majority of the invocations of `generate` are tracked using `datalad run`.
 After you introduce your changes to either `extensions.yaml` or `generate`,
 commit your changes and either run `datalad rerun generate`
