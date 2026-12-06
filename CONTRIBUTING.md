@@ -8,8 +8,8 @@ and/or configuration should be adjusted to either update or produce new files.
 In particular `generate` produces
 
 - [.github/workflows/test-datalad_*.yaml](.github/workflows/) - GitHub workflows
-  to test **released** versions of the extensions against **master** branch of
-  DataLad.  The rationale: DataLad master branch CI tests against **master**
+  to test **released** versions of the extensions against the **master** and
+  **maint** branches of DataLad.  The rationale: DataLad master branch CI tests against **master**
   branch of extensions, so we could coordinate ongoing development of DataLad
   and its extensions
 - [README.md](README.md) - a "dashboard" representing health status
@@ -49,10 +49,11 @@ commit your changes and either run `datalad rerun generate`
 ## Keeping an eye on the CI
 
 [scripts/ci-status](scripts/ci-status) (needs an authenticated `gh`) shows
-how the scheduled runs of each `test-*` workflow went over the past days and,
-for those that failed in their latest run, the failing step of each job and
-pytest's "short test summary".  It exits with 1 if any workflow currently
-fails.
+how the runs on master of each `test-*` workflow went over the past days,
+which workflows are disabled or did not run, and, for those failing in their
+latest run, since when (`NEW` if they passed earlier in the window), each
+failing job's URL and the gist of its log.  It exits with 1 if anything is
+wrong.
 
     scripts/ci-status --days 14
 
@@ -74,18 +75,23 @@ changing anything.
   already has a fix to reuse.
 - **git-annex changed behaviour** (both annex scenarios fail the same way,
   starting with a new git-annex version, e.g. 10.20261026 requiring special
-  remotes to be verified): the extension (or DataLad) needs a fix.  Find or
-  file an issue upstream; if the fix is merged but unreleased, ask for a
+  remotes to be verified): the extension (or DataLad) needs a fix.  Find, or
+  ask a maintainer to file, an issue upstream; if the fix is merged but unreleased, ask for a
   release.  These jobs test the *released* extension, so they stay red until
   then.
 - **DataLad master/maint changed** (only the `-master` or only the `-maint`
-  workflow fails, or both fail but a released DataLad does not): an
+  workflow fails, or both fail while the extension's own CI, which uses
+  released DataLad, passes): an
   incompatibility to be resolved in DataLad or in the extension, e.g. a
   deprecated DataLad API still used by an extension, which DataLad's pytest
   plugin turns into an error.  File it where the fix belongs.
 - **Flaky** (fails once, passes on the next scheduled run; a network service
   such as OSF, a test with a race): rerun the failed jobs; if it keeps
   recurring, file an issue for the extension.
+- **Red for long, with no fix in sight** (e.g. an extension without
+  releases for years): make sure an issue exists for the extension; if it is
+  no longer maintained, propose to its maintainers to drop it from
+  [extensions.yaml](extensions.yaml).
 - **Workflows stopped running**: GitHub disables scheduled workflows of a
   repository without activity for 60 days; the heartbeat workflow prevents
   that, and [scripts/reenable-disabled](scripts/reenable-disabled)
@@ -99,14 +105,20 @@ the point of these workflows is to show what is broken.
 To be told when something breaks, schedule an agent (e.g. a Claude Code
 scheduled task) to run every few days, with a prompt like this:
 
-> In datalad/datalad-extensions, run `scripts/ci-status --days 7`.  For every
-> workflow that fails in its latest run, find the cause from the job logs
-> (`gh api repos/datalad/datalad-extensions/actions/jobs/<job id>/logs`),
+> Clone https://github.com/datalad/datalad-extensions (`gh` must be
+> authenticated) and run `scripts/ci-status --days 14`.  This is a read-only
+> check: do not open issues, pull requests or comments, do not rerun jobs,
+> and do not push anything.
+> For each workflow whose latest run fails, find the cause from the job log,
 > classify it as described in "Keeping an eye on the CI" in CONTRIBUTING.md,
-> and look for an existing issue or pull request about it (in this
-> repository, the extension, datalad, git-annex).  Then report, per failing
-> workflow: since when it fails, the cause, the existing issue/PR or that
-> there is none, and the mitigation: a change to this repository's CI (open
-> a pull request only for that kind), an upstream fix or release to ask for,
-> or a rerun of a flaky job.  Do not file issues or comment upstream without
-> asking; do not skip or deselect tests.  If nothing fails, say so in one line.
+> and search for an existing issue or pull request about it in
+> datalad/datalad-extensions, the extension's repository, datalad/datalad,
+> and git-annex (git-annex.branchable.com, datalad/git-annex).
+> Report in at most ~30 lines: first the workflows newly failing (marked
+> `NEW`) or newly fixed, then the long-standing failures, one line each.
+> Per failure give: the workflow(s) (group master/maint and identical
+> causes), since when it fails, the cause in one sentence with the decisive
+> log line, the existing issue/PR or "none found", and the mitigation: a
+> change to this repository's CI (with a sketch of the diff), an upstream fix
+> or release to ask for (with draft issue text), or a rerun if flaky.
+> If nothing fails, reply with one line.
