@@ -78,10 +78,22 @@ def log_gist(lines):
         begin = max(groups[-1] + 1 if groups else 0, end - 15)
         return lines[begin:end]
     out, unexplained = [], False
-    for line in lines[start + 1:]:
+    summary = lines[start + 1:]
+    for i, line in enumerate(summary):
         if line.startswith(("FAILED ", "ERROR ")):
             out.append(cut(line))
             unexplained |= " - " not in line
+            if line.endswith(":"):
+                # the reason continues on the next lines: show those with
+                # a message (as in datalad's result records), or else two
+                rest = []
+                for cont in summary[i + 1:]:
+                    if cont.startswith(("FAILED ", "ERROR ")) \
+                            or TOTALS.search(cont):
+                        break
+                    rest.append(cont.strip())
+                messages = [c for c in rest if "message" in c]
+                out.extend("  " + cut(c) for c in (messages or rest)[:2])
         elif TOTALS.search(line):
             out.append(line)
             break
@@ -129,6 +141,9 @@ def main():
         elif not runs:
             note = f"  no runs since {since}"
             problems.append(name)
+        elif len(runs) > 1 and runs[0]["conclusion"] == "success" \
+                and runs[1]["conclusion"] != "success":
+            note = "  FIXED (the run before failed)"
         print(f"{history:<{width}}  {name}{note}")
         if runs and runs[0]["conclusion"] != "success":
             streak = next((i for i, r in enumerate(runs)

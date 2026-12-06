@@ -9,9 +9,9 @@ In particular `generate` produces
 
 - [.github/workflows/test-datalad_*.yaml](.github/workflows/) - GitHub workflows
   to test **released** versions of the extensions against the **master** and
-  **maint** branches of DataLad.  The rationale: DataLad master branch CI tests against **master**
-  branch of extensions, so we could coordinate ongoing development of DataLad
-  and its extensions
+  **maint** branches of DataLad.  The rationale: DataLad master branch CI
+  tests against **master** branch of extensions, so we could coordinate
+  ongoing development of DataLad and its extensions
 - [README.md](README.md) - a "dashboard" representing health status
   (status of testing, currently released versions availability, etc).
 
@@ -81,9 +81,9 @@ changing anything.
 - **git-annex changed behaviour** (both annex scenarios fail the same way,
   starting with a new git-annex version, e.g. 10.20261026 requiring special
   remotes to be verified): the extension (or DataLad) needs a fix.  Find, or
-  ask a maintainer to file, an issue upstream; if the fix is merged but unreleased, ask for a
-  release.  These jobs test the *released* extension, so they stay red until
-  then.
+  ask a maintainer to file, an issue upstream; if the fix is merged but
+  unreleased, ask for a release.  These jobs test the *released* extension,
+  so they stay red until then.
 - **DataLad master/maint changed** (only the `-master` or only the `-maint`
   workflow fails, or both fail while the extension's own CI, which uses
   released DataLad, passes): an
