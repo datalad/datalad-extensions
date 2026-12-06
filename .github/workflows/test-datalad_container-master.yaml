@@ -94,6 +94,8 @@ jobs:
         fi
     - name: Install singularity
       run: scripts/ci/install-singularity.sh
+    - name: Use Docker's classic image store
+      run: sudo scripts/ci/docker-use-classic-image-store.sh
 
     - name: WTF!?
       run: |
