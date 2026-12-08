@@ -11,7 +11,7 @@ import jinja2
 top_path = op.dirname(op.dirname(__file__))
 
 DEFAULT_BRANCH = 'master'
-DEFAULT_PYTHON_VERSION = '3.12'
+DEFAULT_PYTHON_VERSION = '3.11'
 
 # TODO: proper logigng etc
 
