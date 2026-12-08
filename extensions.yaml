@@ -37,6 +37,10 @@ extensions:
     extra_setup_steps:
     - name: Install singularity
       run: scripts/ci/install-singularity.sh
+    # Docker >= 29 defaults to the containerd image store, which the docker
+    # adapter of datalad-container does not support yet
+    - name: Use Docker's classic image store
+      run: sudo scripts/ci/docker-use-classic-image-store.sh
   datalad_dataverse:
     cron_time: 25 02 * * *
     ci: AppVeyor

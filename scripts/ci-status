@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Summarize the health of the test-* workflows of this repository.
+
+For every test-* workflow, show how its runs on master (scheduled, or pushed
+changes to the workflow) of the past DAYS days concluded, newest first, and
+report workflows that are disabled or did not run in that window.  For each
+workflow failing in its latest run, show since when it fails (NEW if it
+passed earlier in the window), and for each failing job its URL, the failing
+step and the gist of its log: pytest's FAILED/ERROR lines and totals, the
+first "E " lines for errors without a reason (e.g. collection errors), or
+else what the failing step printed before its error.
+
+Needs the GitHub CLI (gh), authenticated; nothing else beyond the standard
+library.  Exit status: 0 if all is well, 1 if any workflow fails, is
+disabled or did not run, 2 if the information could not be retrieved.
+
+Usage: scripts/ci-status [--days DAYS] [--repo OWNER/NAME] [--no-logs]
+"""
+
+import argparse
+import datetime
+import json
+import re
+import subprocess
+import sys
+
+TIMESTAMP = re.compile(r"^\S+Z ")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SUMMARY_START = re.compile(r"=+ short test summary info =+")
+TOTALS = re.compile(r"^=+ .*\b(passed|failed|errors?|skipped)\b.* =+$")
+SYMBOL = {"success": "+", "failure": "F", "cancelled": "c", "timed_out": "T"}
+EVENTS = ("schedule", "push", "workflow_dispatch")
+MAX_LINE = 200
+
+
+def gh_api(path, raw=False):
+    out = subprocess.run(
+        ["gh", "api", path], check=True, capture_output=True,
+        text=not raw).stdout
+    return out if raw else json.loads(out)
+
+
+def get_runs(repo, since):
+    runs = []
+    for page in range(1, 11):
+        res = gh_api(f"repos/{repo}/actions/runs?branch=master"
+                     f"&status=completed&created=>={since}"
+                     f"&per_page=100&page={page}")
+        runs.extend(res["workflow_runs"])
+        if len(res["workflow_runs"]) < 100:
+            break
+    if res["total_count"] > len(runs):
+        print(f"WARNING: got only {len(runs)} of {res['total_count']} runs;"
+              " use fewer --days", file=sys.stderr)
+    return [r for r in runs if r["event"] in EVENTS]
+
+
+def clean(log):
+    return [ANSI.sub("", TIMESTAMP.sub("", line))
+            for line in log.splitlines()]
+
+
+def cut(line):
+    return line if len(line) <= MAX_LINE else line[:MAX_LINE] + "..."
+
+
+def log_gist(lines):
+    try:
+        start = next(i for i, line in enumerate(lines)
+                     if SUMMARY_START.search(line))
+    except StopIteration:
+        # no tests ran (e.g. a setup step failed): show what the failing
+        # step printed before its error
+        errors = [i for i, line in enumerate(lines)
+                  if line.startswith("##[error]")]
+        end = errors[0] + 1 if errors else len(lines)
+        groups = [i for i in range(end) if lines[i].startswith("##[endgroup]")]
+        begin = max(groups[-1] + 1 if groups else 0, end - 15)
+        return lines[begin:end]
+    out, unexplained = [], False
+    summary = lines[start + 1:]
+    for i, line in enumerate(summary):
+        if line.startswith(("FAILED ", "ERROR ")):
+            out.append(cut(line))
+            unexplained |= " - " not in line
+            if line.endswith(":"):
+                # the reason continues on the next lines: show those with
+                # a message (as in datalad's result records), or else two
+                rest = []
+                for cont in summary[i + 1:]:
+                    if cont.startswith(("FAILED ", "ERROR ")) \
+                            or TOTALS.search(cont):
+                        break
+                    rest.append(cont.strip())
+                messages = [c for c in rest if "message" in c]
+                out.extend("  " + cut(c) for c in (messages or rest)[:2])
+        elif TOTALS.search(line):
+            out.append(line)
+            break
+    if unexplained:
+        reasons = []
+        for line in lines[:start]:
+            if re.match(r"^E\s", line) and line not in reasons:
+                reasons.append(line)
+        out[-1:-1] = [cut(r) for r in reasons[:5]]
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--days", type=int, default=7)
+    parser.add_argument("--repo", default="datalad/datalad-extensions")
+    parser.add_argument("--no-logs", action="store_true",
+                        help="do not fetch logs of failed jobs")
+    args = parser.parse_args()
+    repo = args.repo
+
+    since = (datetime.datetime.now(datetime.timezone.utc).date()
+             - datetime.timedelta(days=args.days)).isoformat()
+    workflows = {
+        w["name"]: w
+        for w in gh_api(f"repos/{repo}/actions/workflows?per_page=100")[
+            "workflows"]
+        if w["name"].startswith("test-")}
+    by_workflow = {name: [] for name in workflows}
+    for run in get_runs(repo, since):
+        if run["name"] in by_workflow:
+            by_workflow[run["name"]].append(run)
+
+    problems, failing = [], []
+    width = max((len(r) for r in by_workflow.values()), default=0)
+    for name in sorted(by_workflow):
+        runs = sorted(by_workflow[name], key=lambda r: r["created_at"],
+                      reverse=True)
+        history = "".join(SYMBOL.get(r["conclusion"], "?") for r in runs)
+        state = workflows[name]["state"]
+        note = ""
+        if state != "active":
+            note = f"  workflow {state} (see scripts/reenable-disabled)"
+            problems.append(name)
+        elif not runs:
+            note = f"  no runs since {since}"
+            problems.append(name)
+        elif len(runs) > 1 and runs[0]["conclusion"] == "success" \
+                and runs[1]["conclusion"] != "success":
+            note = "  FIXED (the run before failed)"
+        print(f"{history:<{width}}  {name}{note}")
+        if runs and runs[0]["conclusion"] != "success":
+            streak = next((i for i, r in enumerate(runs)
+                           if r["conclusion"] == "success"), None)
+            failing.append((name, runs, streak))
+
+    print(f"\n(newest first; + success, F failure, c cancelled, T timed out;"
+          f" runs on master since {since})")
+    for name, runs, streak in failing:
+        run = runs[0]
+        if streak is None:
+            since_when = f"since before {since}"
+        else:
+            since_when = f"NEW, since {runs[streak - 1]['created_at']}"
+        print(f"\n## {name}: {run['conclusion']} ({since_when})"
+              f" {run['html_url']}")
+        jobs = gh_api(f"repos/{repo}/actions/runs/{run['id']}/jobs")["jobs"]
+        for job in jobs:
+            if job["conclusion"] in ("success", "skipped"):
+                continue
+            steps = [s["name"] for s in job.get("steps", [])
+                     if s["conclusion"] == "failure"]
+            print(f"### {job['name']}: {job['conclusion']}"
+                  f" in step(s): {', '.join(steps) or '-'}"
+                  f"\n    {job['html_url']}")
+            if args.no_logs:
+                continue
+            try:
+                log = gh_api(f"repos/{repo}/actions/jobs/{job['id']}/logs",
+                             raw=True)
+            except subprocess.CalledProcessError:
+                print("    (log not available)")
+                continue
+            for line in log_gist(clean(log.decode("utf-8", "replace"))):
+                print(f"    {line}")
+    return 1 if failing or problems else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        stderr = getattr(exc, "stderr", None)
+        print(f"ERROR: could not query GitHub: {exc}"
+              + (f"\n{stderr.strip()}" if isinstance(stderr, str) else ""),
+              file=sys.stderr)
+        sys.exit(2)

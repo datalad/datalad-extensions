@@ -65,11 +65,17 @@ jobs:
     - name: Set up Python 3.11
       uses: actions/setup-python@v7
       with:
-        python-version: 3.11
+        python-version: '3.11'
     - name: Install DataLad (maint)
+      # From a git clone, not a GitHub archive: an archive of an untagged
+      # commit builds as version 0+unknown, which no "datalad>=..." of an
+      # extension accepts, so pip would replace it with the PyPI release.
       run: |
         python -m pip install --upgrade pip
-        pip install https://github.com/datalad/datalad/archive/maint.zip
+        pip install "datalad @ git+https://github.com/datalad/datalad@maint"
+        version=$(python -c 'import datalad; print(datalad.__version__)')
+        echo "Installed DataLad $version from maint"
+        echo "DATALAD_BRANCH_VERSION=$version" >> "$GITHUB_ENV"
     - name: Install datalad-next
       if: matrix.datalad-install-scenario == 'with-datalad-next-release'
       run: |
@@ -78,13 +84,20 @@ jobs:
     - name: Install datalad_container extension from PyPI ([devel,test,tests])
       run: |
         pip install datalad-container[devel,test,tests]
-    - name: Install nose et al (just in case!)
-      # Note, that we need nose even in case of pytest, due to test helpers
-      # depending on it.
+    - name: Install test tools
       run: |
-        pip install pytest pytest-cov pytest-xdist nose vcrpy mock coverage
+        pip install pytest pytest-cov pytest-xdist vcrpy mock coverage
+    - name: Check that DataLad (maint) was not replaced
+      run: |
+        version=$(python -c 'import datalad; print(datalad.__version__)')
+        if [ "$version" != "$DATALAD_BRANCH_VERSION" ]; then
+          echo "::error::DataLad $DATALAD_BRANCH_VERSION from maint was replaced by $version while installing dependencies (see pip's output in the previous steps), so maint is not being tested; probably something requires a newer DataLad than maint's version"
+          exit 1
+        fi
     - name: Install singularity
       run: scripts/ci/install-singularity.sh
+    - name: Use Docker's classic image store
+      run: sudo scripts/ci/docker-use-classic-image-store.sh
 
     - name: WTF!?
       run: |
